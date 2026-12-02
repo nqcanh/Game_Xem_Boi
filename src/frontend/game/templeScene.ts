@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildTempleRoof } from "./roofBuilder";
 import type { CircleObstacle } from "./types";
 
 export interface TempleSceneContext {
@@ -7,7 +8,7 @@ export interface TempleSceneContext {
   renderer: THREE.WebGLRenderer;
   obstacles: CircleObstacle[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-  update(elapsed: number, reducedMotion: boolean): void;
+  update(elapsed: number, playerPos: THREE.Vector3, reducedMotion: boolean): void;
   resize(): void;
   dispose(): void;
 }
@@ -97,17 +98,36 @@ export function createTempleScene(container: HTMLElement): TempleSceneContext {
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x1a0c09);
-  scene.fog = new THREE.FogExp2(0x28110c, 0.024);
+  const interiorBg = new THREE.Color(0x1a0c09);
+  const exteriorBg = new THREE.Color(0x8ec5ea);
+  const interiorFog = new THREE.Color(0x28110c);
+  const exteriorFog = new THREE.Color(0xd8c3aa);
 
-  const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 80);
+  scene.background = interiorBg.clone();
+  const fog = new THREE.FogExp2(0x28110c, 0.024);
+  scene.fog = fog;
+
+  const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 140);
   camera.position.set(0, 3.2, 11);
 
   const obstacles: CircleObstacle[] = [];
-  const bounds = { minX: -9.8, maxX: 9.8, minZ: -9.6, maxZ: 9.8 };
+  const bounds = { minX: -12.0, maxX: 38.0, minZ: -9.8, maxZ: 35.0 };
 
-  scene.add(new THREE.AmbientLight(0x5c2b20, 0.85));
-  scene.add(new THREE.HemisphereLight(0xffcf86, 0x26100c, 0.55));
+  scene.add(new THREE.AmbientLight(0x5c2b20, 0.92));
+  scene.add(new THREE.HemisphereLight(0xffcf86, 0x26100c, 0.65));
+
+  const sunLight = new THREE.DirectionalLight(0xfff0d6, 0.95);
+  sunLight.position.set(16, 26, 22);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 1024;
+  sunLight.shadow.mapSize.height = 1024;
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 75;
+  sunLight.shadow.camera.left = -25;
+  sunLight.shadow.camera.right = 40;
+  sunLight.shadow.camera.top = 40;
+  sunLight.shadow.camera.bottom = -20;
+  scene.add(sunLight);
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(22, 22),
@@ -152,8 +172,112 @@ export function createTempleScene(container: HTMLElement): TempleSceneContext {
   addWall(0, -10.8, 22, 0.5);
   addWall(-10.8, 0, 0.5, 22);
   addWall(10.8, 0, 0.5, 22);
-  addWall(-6.5, 10.8, 9, 0.5);
-  addWall(6.5, 10.8, 9, 0.5);
+  addWall(-6.75, 10.8, 8.5, 0.5);
+  addWall(6.75, 10.8, 8.5, 0.5);
+
+  // Vỏ tường ngoài màu vàng kem (giữ nguyên tường đỏ bên trong chùa) + mái chùa Việt Nam 2 tầng
+  const creamWallMat = new THREE.MeshStandardMaterial({ color: 0xefe2c8, roughness: 0.78 });
+  const woodDoorMat = new THREE.MeshStandardMaterial({ color: 0x6b2218, roughness: 0.65 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc9bfb0, roughness: 0.8 });
+
+  const addOuterCladding = (x: number, z: number, w: number, d: number) => {
+    const outer = new THREE.Mesh(new THREE.BoxGeometry(w, 6.2, d), creamWallMat);
+    outer.position.set(x, 3.1, z);
+    outer.castShadow = true;
+    outer.receiveShadow = true;
+    scene.add(outer);
+  };
+  addOuterCladding(0, -11.12, 22.4, 0.18);
+  addOuterCladding(-11.12, 0, 0.18, 22.4);
+  addOuterCladding(11.12, 0, 0.18, 22.4);
+  addOuterCladding(-6.75, 11.12, 8.6, 0.18);
+  addOuterCladding(6.75, 11.12, 8.6, 0.18);
+
+  const templeRoof = buildTempleRoof(22, 22, 6.2);
+  scene.add(templeRoof);
+
+  // Hiên trước mặt tiền: cột tròn đỏ đế đá, cửa gỗ chấm đinh vàng, bảng hiệu "Chùa Linh", bậc thềm & đôi nghê đá
+  [-9.5, -6.2, -3.0, 3.0, 6.2, 9.5].forEach((px) => {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.34, 14), stoneMat);
+    base.position.set(px, 0.17, 12.6);
+    scene.add(base);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 5.8, 14), wallMat);
+    col.position.set(px, 0.34 + 2.9, 12.6);
+    col.castShadow = true;
+    scene.add(col);
+    obstacles.push({ x: px, z: 12.6, radius: 0.52 });
+  });
+
+  [-2.55, 2.55].forEach((dx) => {
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(dx, 0, 10.8);
+    doorPivot.rotation.y = dx < 0 ? -Math.PI * 0.62 : Math.PI * 0.62;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.3, 3.8, 0.14), woodDoorMat);
+    leaf.position.set(dx < 0 ? 0.65 : -0.65, 1.9, 0);
+    doorPivot.add(leaf);
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 3; col++) {
+        const stud = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), goldMat);
+        stud.position.set((dx < 0 ? 0.25 : -0.25) + (dx < 0 ? col * 0.36 : -col * 0.36), 0.7 + row * 0.8, 0.08);
+        doorPivot.add(stud);
+      }
+    }
+    scene.add(doorPivot);
+  });
+
+  [-5.8, -8.8, 5.8, 8.8].forEach((wx) => {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 0.16), woodDoorMat);
+    frame.position.set(wx, 2.7, 11.24);
+    scene.add(frame);
+  });
+
+  const signCanvas = document.createElement("canvas");
+  signCanvas.width = 512;
+  signCanvas.height = 160;
+  const sCtx = signCanvas.getContext("2d")!;
+  sCtx.fillStyle = "#4a1b12";
+  sCtx.fillRect(0, 0, 512, 160);
+  sCtx.strokeStyle = "#e8b04a";
+  sCtx.lineWidth = 10;
+  sCtx.strokeRect(10, 10, 492, 140);
+  sCtx.fillStyle = "#f5d07d";
+  sCtx.font = 'bold 68px "Times New Roman", Times, serif';
+  sCtx.textAlign = "center";
+  sCtx.textBaseline = "middle";
+  sCtx.fillText("Chùa Linh", 256, 82);
+
+  const signboard = new THREE.Mesh(
+    new THREE.BoxGeometry(3.6, 1.1, 0.14),
+    new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(signCanvas) }),
+  );
+  signboard.position.set(0, 4.75, 11.35);
+  scene.add(signboard);
+
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(6.2 + s * 0.6, 0.06, 0.6), stoneMat);
+    step.position.set(0, 0.14 - s * 0.045, 11.3 + s * 0.58);
+    scene.add(step);
+  }
+  [-3.8, 3.8].forEach((lx) => {
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.7), stoneMat);
+    ped.position.set(lx, 0.21, 13.4);
+    scene.add(ped);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.56), stoneMat);
+    body.position.set(lx, 0.68, 13.4);
+    scene.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), stoneMat);
+    head.position.set(lx, 1.0, 13.54);
+    scene.add(head);
+    obstacles.push({ x: lx, z: 13.4, radius: 0.58 });
+  });
+
+  // Va chạm tường bao (mở cổng trước x ∈ [-2.4, 2.4] tại z = 10.8)
+  for (let wx = -10.5; wx <= -2.9; wx += 1.4) obstacles.push({ x: wx, z: 10.8, radius: 0.65 });
+  for (let wx = 2.9; wx <= 10.5; wx += 1.4) obstacles.push({ x: wx, z: 10.8, radius: 0.65 });
+  for (let wz = -10.2; wz <= 10.5; wz += 1.5) {
+    obstacles.push({ x: -10.6, z: wz, radius: 0.6 });
+    obstacles.push({ x: 10.6, z: wz, radius: 0.6 });
+  }
 
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), woodMat);
   ceiling.rotation.x = Math.PI / 2;
@@ -398,7 +522,12 @@ export function createTempleScene(container: HTMLElement): TempleSceneContext {
     renderer,
     obstacles,
     bounds,
-    update(elapsed: number, reducedMotion: boolean) {
+    update(elapsed: number, playerPos: THREE.Vector3, reducedMotion: boolean) {
+      const outsideFactor = THREE.MathUtils.clamp((playerPos.z - 10.2) / 2.8, 0, 1);
+      (scene.background as THREE.Color).copy(interiorBg).lerp(exteriorBg, outsideFactor);
+      fog.color.copy(interiorFog).lerp(exteriorFog, outsideFactor);
+      fog.density = THREE.MathUtils.lerp(0.024, 0.004, outsideFactor);
+
       if (!reducedMotion) {
         lanterns.forEach((l, i) => {
           l.rotation.z = Math.sin(elapsed * 1.3 + i * 0.7) * 0.04;

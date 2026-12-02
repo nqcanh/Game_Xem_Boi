@@ -8,6 +8,7 @@ import { FORTUNE_TITLES, HOURS, HOUR_VALUE } from "@/frontend/components/reading
 import { getStampLabel, ResultView } from "@/frontend/components/reading/ResultView";
 import { TarotDeckPicker } from "@/frontend/components/reading/TarotDeckPicker";
 import { ChibiCharacter, OUTFITS } from "@/frontend/game/chibiCharacter";
+import { createExteriorScene } from "@/frontend/game/exteriorScene";
 import { createNpcManager } from "@/frontend/game/npcManager";
 import { getAnimDuration, prefersReducedMotion } from "@/frontend/game/reducedMotion";
 import { createStationManager, type StationManager } from "@/frontend/game/stations/stationManager";
@@ -46,6 +47,7 @@ export function TempleGameClient() {
   const [resultOpen, setResultOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyCount, setHistoryCount] = useState(0);
+  const [overviewMode, setOverviewMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -84,6 +86,7 @@ export function TempleGameClient() {
   const lastPayloadRef = useRef<ReadingRequestDto | null>(null);
   const savedRunRef = useRef(false);
   const activeFortuneRef = useRef<FortuneType>("xin-que");
+  const overviewRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -93,6 +96,10 @@ export function TempleGameClient() {
   useEffect(() => {
     startedRef.current = started;
   }, [started]);
+
+  useEffect(() => {
+    overviewRef.current = overviewMode;
+  }, [overviewMode]);
 
   useEffect(() => {
     modalOpenRef.current = setupOpen || resultOpen || historyOpen;
@@ -131,6 +138,7 @@ export function TempleGameClient() {
     if (!root) return;
 
     const temple = createTempleScene(root);
+    createExteriorScene(temple.scene, temple.obstacles);
     const stations = createStationManager(temple.scene, temple.obstacles);
     const npcManager = createNpcManager(temple.scene, temple.obstacles);
     const player = new ChibiCharacter("Minh An", "ao-dai-do");
@@ -211,7 +219,7 @@ export function TempleGameClient() {
       const elapsed = clock.getElapsedTime();
       const reduced = prefersReducedMotion();
 
-      temple.update(elapsed, reduced);
+      temple.update(elapsed, player.group.position, reduced);
       npcManager.update(elapsed, reduced);
 
       if (!startedRef.current) {
@@ -248,14 +256,24 @@ export function TempleGameClient() {
           setResultOpen(true);
         }
 
-        const camHeight = THREE.MathUtils.clamp(1.5 + zoomRef.current * 0.38, 2.0, 5.5);
-        const targetCam = new THREE.Vector3(
-          THREE.MathUtils.clamp(player.group.position.x * 0.72, -7.2, 7.2),
-          camHeight,
-          THREE.MathUtils.clamp(player.group.position.z + zoomRef.current, -8.0, 10.3),
-        );
-        temple.camera.position.lerp(targetCam, reduced ? 1 : 0.12);
-        temple.camera.lookAt(player.group.position.x, 1.35, player.group.position.z - 1.5);
+        if (overviewRef.current) {
+          const highCam = new THREE.Vector3(10, 22, 42);
+          temple.camera.position.lerp(highCam, reduced ? 1 : 0.08);
+          temple.camera.lookAt(8, 3.0, 10);
+        } else {
+          const isOutside = player.group.position.z > 10.8;
+          const maxHeight = isOutside ? 11.0 : 5.5;
+          const camHeight = THREE.MathUtils.clamp(1.5 + zoomRef.current * 0.42, 2.0, maxHeight);
+          const camX = isOutside
+            ? player.group.position.x
+            : THREE.MathUtils.clamp(player.group.position.x * 0.72, -7.2, 7.2);
+          const camZ = isOutside
+            ? player.group.position.z + zoomRef.current * 1.15
+            : THREE.MathUtils.clamp(player.group.position.z + zoomRef.current, -8.0, 13.5);
+          const targetCam = new THREE.Vector3(camX, camHeight, camZ);
+          temple.camera.position.lerp(targetCam, reduced ? 1 : 0.12);
+          temple.camera.lookAt(player.group.position.x, 1.35, player.group.position.z - 1.5);
+        }
       }
 
       temple.renderer.render(temple.scene, temple.camera);
@@ -580,6 +598,14 @@ export function TempleGameClient() {
                   −
                 </button>
               </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                aria-pressed={overviewMode}
+                onClick={() => setOverviewMode((v) => !v)}
+              >
+                {overviewMode ? "🚶 Theo nhân vật" : "🔭 Toàn cảnh"}
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary"
